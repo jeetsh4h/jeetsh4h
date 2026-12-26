@@ -1,0 +1,49 @@
+name: Forecast
+
+on:
+  schedule:
+    - cron: "7 */3 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: forecast
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Get what it said before
+        run: |
+          mkdir out
+          if git fetch --depth 1 origin forecast; then
+            git show FETCH_HEAD:said.json > out/said.json
+          fi
+
+      - name: Draw
+        run: node forecast.mjs out
+
+      # One commit, replaced every time, so this never fills up the history.
+      - name: Publish
+        working-directory: out
+        run: |
+          git init -q -b forecast
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "forecast"
+          git push -q -f "https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY" forecast
+
+      # GitHub turns schedules off after 60 quiet days. This resets the count.
+      - name: Keep the schedule on
+        run: gh workflow enable forecast.yaml
